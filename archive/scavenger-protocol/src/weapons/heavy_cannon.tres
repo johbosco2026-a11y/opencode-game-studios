@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GunConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/weapons/gun_config.gd" id="1_config"]
+
+[resource]
+script = ExtResource("1_config")
+damage = 70
+shoot_cooldown = 0.9
+reload_time = 2.4
+magazine_size = 4
+reserve_ammo = 24
+burst_interval = 0.0
+muzzle_time = 0.6
+muzzle_scale = 3.0
+bullet_spawn_offset = Vector3(0, 0, 0)
+bullet_speed = 70.0
+bullet_lifetime = 2.0

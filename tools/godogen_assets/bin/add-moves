@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# add-moves: put baked Kimodo move sets onto a rigged character (motion/README.md). CPU only, ~1 s.
+#
+#   add-moves RIG.glb [--baked DIR ...] [-o OUT.glb] [--json]
+#
+# RIG.glb is a mia-rig or lipsync output (Mixamo names, T-pose bind, facing +Z). motion/add_moves.py writes one glTF
+# animation per move (in place) -> OUT.glb + <name>_rootmotion.json. The moves never key the jaw: speech goes on top
+# with lipsync --add, which finds a mouth rig's .face.json copied next to OUT.
+# --baked (repeatable, a gen-moves output; a later set wins a name clash). Default: motion/basic (idle, walk, run, jump).
+# A relative --baked path that does not exist in the current directory is taken relative to the repo root (motion/basic).
+# Default OUT: <RIG dir>/<name>_moves.glb (<name> = RIG name without _rigged / _mouth).
+# stdout: OUT path (or a JSON object with --json); progress on stderr; exit 0 / 1.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+source "$root/tools/launcher.sh"
+PY=$root/motion/kimenv/bin/python
+[[ ${1:-} = -h || ${1:-} = --help ]] && { sed -n '2,12p' "$0" | cut -c3-; exit 0; }
+[[ -x $PY ]] || { echo "add-moves: not installed, run $root/setup.sh motion" >&2; exit 1; }
+unset LD_LIBRARY_PATH PYTHONPATH PYTHONHOME PYTHONUSERBASE VIRTUAL_ENV
+export PYTHONNOUSERSITE=1
+
+exec "$PY" -P "$root/motion/add_moves.py" "$@"

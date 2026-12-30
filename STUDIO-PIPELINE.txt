@@ -1,0 +1,115 @@
+STUDIO PIPELINE
+OpenCode Game Studios (CCGS v1.1.2) - game production framework
+Project root: C:\Users\Admin\Documents\kangawa\claude\opencode-game-studios
+Current state: clean slate. The previous game was removed; the studio is ready for /start.
+
+1. IDENTITY AND LAYOUT
+- opencode loads AGENTS.md at the project root, not CLAUDE.md. CLAUDE.md is the untouched upstream reference.
+- 49 subagents, 74 skills, 39 document templates, 12 hooks and 13 path-scoped rules.
+- Skills: .claude/skills/<name>/SKILL.md. Typing /<name> loads a thin wrapper at .opencode/commands/<name>.md; the command itself contains no workflow logic.
+- Subagents: .opencode/agents/<name>.md. Invoke with @<name> or through the task tool.
+- Hooks: .claude/hooks/*.sh, driven by .opencode/plugins/ccgs-hooks.js.
+- Rules: .claude/rules/*.md, loaded through opencode.json.
+- Templates: .claude/docs/templates/.
+- Framework QA: CCGS Skill Testing Framework/ (catalog.yaml, skill and agent specs, rubrics, templates).
+- Generic tooling: tools/godogen_assets/. archive/scavenger-protocol/ is a separate archived game, kept intact and not part of the live pipeline.
+
+2. COLLABORATION RULE
+- The system is user-driven collaboration, not autonomous generation.
+- Every task follows: Question -> Options -> Decision -> Draft -> Approval.
+- Agents ask clarifying questions, present options with trade-offs, wait for the decision, draft, refine, then request approval.
+- Before any file write or edit, an agent must show the draft or summary and ask: "May I write this to [filepath]?"
+- Multi-file changes require explicit approval for the whole changeset. No commits, pushes, resets or clean operations without direct instruction.
+- project.local.yaml is for per-developer overrides and is gitignored.
+
+3. CONFIGURATION
+- project.yaml is the single source of truth for project identity, stage, engine and commands. project.local.yaml overrides it locally.
+- Resolution order: project.local.yaml -> project.yaml -> legacy text mirrors -> modes.rigor expansion -> documented defaults.
+- Skills resolve config through .claude/hooks/yaml-helper.sh using resolve_config and then use the returned CCGS Resolved Config block without re-deriving values.
+- .claude/docs/effects-map.md is the authoritative schema reference; read only the section for the setting being changed.
+- modes.rigor fronts workflow, docs density, qa level, story granularity, review mode and team size. Do not seed those six knobs into project.yaml; /start writes modes.rigor and modes.automation for you.
+- Current project.yaml values: name "New Game", genre "TBD", version "0.1.0", stage "Concept", kind "game"; engine Godot 4.7, GDScript, Forward+, Jolt. Commands point at C:\Godot\bin\godot.windows.editor.x86_64.console.exe.
+
+4. FIRST SESSION: /start
+- /start is the first skill for a fresh studio. It asks where the user is and routes to A, B, C, D1 or D2.
+- A: no idea yet -> /brainstorm. B: vague idea -> /brainstorm with a seed. C: clear concept -> /brainstorm or /setup-engine.
+- D1: existing project with few artifacts -> normal flow. D2: existing project with GDDs or ADRs -> /project-stage-detect then /adopt.
+- /start writes project.stage, modes.rigor, modes.automation and the production/stage.txt mirror. It never writes modes.review_mode or production/review-mode.txt.
+- /start ends by recommending one next skill and asking permission; it never auto-runs the next skill.
+
+5. RIGOR LEVELS
+- minimal is the default and the documented floor, not a degraded mode. Path: /setup-engine -> /brainstorm -> /create-stories -> /dev-story and /story-done.
+- At minimal, design/game-brief.md replaces the concept doc, systems index and full GDDs; there are no epics or sprint plan, and no phase gate is required.
+- standard adds concept, systems design, architecture, pre-production, stories and sprint planning.
+- full adds design reviews after each GDD plus /vertical-slice and /playtest-report in pre-production.
+- /settings raises or lowers rigor without moving existing artifacts. Every skill remains callable at every level.
+
+6. WORKFLOW PHASES
+- Concept: /brainstorm, /setup-engine, /prototype, /art-bible, /map-systems, /gate-check. Outputs include design/gdd/game-concept.md, design/art/art-bible.md and design/gdd/systems-index.md.
+- Systems Design: /design-system per system, /design-review, /review-all-gdds, /gate-check. Outputs in design/gdd/.
+- Technical Setup: /create-architecture, /architecture-decision, /architecture-review, /create-control-manifest, /test-setup, /test-helpers, /gate-check. Outputs in docs/architecture/, including tr-registry.yaml and control-manifest.md.
+- Pre-Production: /ux-design, /ux-review, /vertical-slice, /playtest-report, /create-epics, /create-stories, /sprint-plan, /gate-check. Stories go to production/epics/<slug>/.
+- Production: /sprint-status, /story-readiness, /dev-story, /code-review, /scope-check, /content-audit, /qa-plan, /smoke-check, /story-done.
+- Polish: /perf-profile, /balance-check, /asset-audit, /tech-debt, /soak-test, /team-polish, /team-qa, /security-audit, /release-checklist.
+- Release: /launch-checklist, /team-release, /hotfix, /day-one-patch, /team-live-ops.
+
+7. STORY LIFECYCLE
+- /create-stories writes production/epics/<slug>/story-NNN-<slug>.md from the framework templates.
+- /story-readiness returns READY, NEEDS WORK or BLOCKED.
+- /dev-story reads the story, its linked GDD requirement, ADR decisions and the control manifest, then routes to the correct programmer subagent.
+- During implementation use /code-review, /scope-check, /test-evidence-review, /bug-report or /bug-triage as needed.
+- /story-done returns COMPLETE, COMPLETE WITH NOTES or BLOCKED and updates the CHECKPOINT block in production/session-state/active.md. Visual/Feel and UI stories need retained evidence under production/qa/evidence when the gate is blocking.
+- A parse check is not a run. Player-visible changes require launching the build, observing it and retaining evidence.
+
+8. AGENTS
+- Tier 1 Directors: creative-director, technical-director, producer.
+- Tier 2 Leads: game-designer, lead-programmer, art-director, audio-director, narrative-director, qa-lead, release-manager, localization-lead.
+- Tier 3 Specialists cover gameplay, engine, AI, network, tools, UI, systems, level, economy, technical art, sound, writing, world building, UX, prototyping, performance, DevOps, analytics, security, QA, accessibility, live ops and community.
+- Engine specialists cover Godot, Unity and Unreal, including GDScript, shaders, GDExtension, DOTS, Addressables, UI Toolkit, GAS, Blueprints and UMG/CommonUI.
+- Delegate vertically: Directors -> Leads -> Specialists. Same-tier agents may consult but not make binding decisions outside their domain.
+- Design conflicts escalate to creative-director, technical conflicts to technical-director, scope conflicts to producer. No unilateral cross-domain file changes.
+- Issue independent subagent calls in parallel when their inputs do not depend on each other.
+
+9. DOCUMENTS AND CODE ROOTS
+- Read a template from .claude/docs/templates/ when a skill needs a new document; do not invent a structure.
+- Write multi-section documents incrementally: draft one section, approve it, write it, then continue.
+- Generated artifacts live under design/, docs/, prototypes/, production/, tests/ and assets/ as appropriate.
+- Godot code root is src/; tests live in tests/unit/ and tests/integration/.
+- Unity code root is Assets/, with tests under Assets/Tests/. Unreal code root is Source/<Module>/, with tests under Source/<Module>/Private/Tests/.
+- /adopt audits document format rather than mere existence and writes docs/adoption-plan-<date>.md.
+
+10. SESSION STATE
+- production/session-state/active.md is the session memory. Read it first after compaction, crash or /clear. It was removed with the old game; skills recreate it from .claude/docs/templates/session-state.md.
+- The CHECKPOINT region is machine-read, stays under about 25 lines and is overwritten rather than appended. Fields include Updated, Branch, Current task, Next step, Blocked on, Files in progress, Run result and Open questions.
+- Narrative after CHECKPOINT is for humans and returning agents. When it exceeds about 200 lines, run .claude/scripts/rotate-session-state.sh.
+- Helpers in .claude/scripts/ emit observations, never verdicts.
+
+11. HOOKS, RULES AND PERMISSIONS
+- The 12 hooks include session-start, detect-gaps, pre-compact, post-compact, validate-commit, validate-push, validate-assets, validate-skill-change, log-agent, log-agent-stop, notify and session-stop. The opencode plugin maps task and permission events to them.
+- On Windows the plugin prefers Git Bash and honours CCGS_BASH.
+- opencode.json loads 13 rules from .claude/rules plus .claude/docs/coordination-rules.md and .claude/docs/coding-standards.md.
+- Allowed commands include git status, git diff, git log, git branch, git rev-parse, ls, dir and the python test runners. Bash is ask by default.
+- rm -rf, sudo, chmod 777, force pushes, git reset --hard, git clean and .env file access are denied.
+
+12. ENGINE PINNING AND VERIFICATION
+- Read docs/engine-reference/godot/VERSION.md before using Godot APIs. The pin is Godot 4.7, pinned 2026-09-30.
+- Curated snapshots in docs/engine-reference/godot/ were authored against 4.6 and may be one version stale. Prefer the installed binary and verify with godot --headless --doctool or the editor class reference when they disagree.
+- /setup-engine rewrites the engine import line in AGENTS.md and configures project.yaml; it does not overwrite an existing project.godot.
+- project.godot is currently a minimal 4.7 Forward+ scaffold with no main scene, autoloads, icon or addons. Set run/main_scene once a scene exists.
+- Import before running: C:\Godot\bin\godot.windows.editor.x86_64.console.exe --headless --path . --import
+- Running the project now reports "no main scene defined" and exits 1. That is expected for an empty scaffold; set run/main_scene in project.godot once /dev-story creates a scene.
+- Read headless output for ERROR: Godot can exit 0 even when something fails to load.
+- The framework docs give this gdUnit4 command once tests are installed: godot --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode. Exit 0 passes, 100 means failures, 101 means passed with leaked nodes, 103-105 mean gdUnit4 could not run. "No test cases found" with exit 0 is NOT ASSESSED, not a pass.
+- addons/ was removed with the old game, so gdUnit4 is not installed yet; run /test-setup for a new build.
+
+13. TESTING THE FRAMEWORK
+- Framework self-QA lives in CCGS Skill Testing Framework/ and is separate from game QA.
+- /skill-test checks SKILL.md structure; /skill-test spec runs behavioral specs; /skill-test category checks rubrics; /skill-test audit reports coverage.
+- /skill-improve runs test, diagnose, propose fix, rewrite and retest.
+- Removing the skill testing framework degrades /skill-test spec, category and audit and breaks /skill-improve.
+
+14. STARTING THE NEW GAME
+- Begin with /start and let it set stage, rigor, automation and the first recommended path.
+- For a Godot game the minimal route is /setup-engine -> /brainstorm -> /create-stories -> /dev-story.
+- The studio retains .claude/, .opencode/, .github/, CCGS Skill Testing Framework/, docs/ (including engine references), tools/godogen_assets/, production/session-state/, project.yaml, project.godot and all root framework docs.
+- Every file write, including generated docs, code, tests and session-state updates, still requires explicit approval.

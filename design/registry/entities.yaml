@@ -1,0 +1,112 @@
+version: 1
+last_updated: 2026-11-27
+
+entities: []
+items: []
+
+formulas:
+  - name: gamepad_deadzone_normalized_value
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    variables:
+      - raw
+      - deadzone
+      - radius
+      - scale
+      - curve_exponent
+      - smoothing_alpha
+      - quantized
+    output_range: [-32767, 32767]
+    expression: "quantize(smooth(smoothing_alpha, curve(curve_exponent, deadzone_correct(raw)), tick))"
+    notes: "Owned by Input & Control Mapping. Output feeds flight/power action values and replay snapshots. Expected consumers: design/gdd/flight-dynamics.md, design/gdd/aircraft-configuration-state.md, design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""
+
+  - name: action_snapshot_digest
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    variables:
+      - tick
+      - action_schema_version
+      - bindings_version
+      - device_generations
+      - focus_bit
+      - quantized_action_values
+      - edge_masks
+      - pulse_mask
+      - digest
+    output_range: [0, 18446744073709551615]
+    expression: "FNV1a64(LE_bytes(tick, action_schema_version, bindings_version, device_generations, focus_bit, quantized_action_values, edge_masks, pulse_mask))"
+    notes: "Owned by Input & Control Mapping. Canonical replay/checkpoint checksum. Expected consumer: design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""
+
+  - name: input_to_response_latency_budget
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    variables:
+      - poll_interval
+      - mapping_time
+      - normalization_time
+      - sample_phase_wait
+      - simulation_time
+      - present_time
+      - tick_interval
+      - ui_dispatch_time
+      - render_wait
+    output_range: [0, 150]
+    expression: "L_avg = poll_interval/2 + mapping_time + normalization_time + sample_phase_wait + simulation_time + present_time; L_max = poll_interval + mapping_time + normalization_time + tick_interval + simulation_time + present_time"
+    notes: "Owned by Input & Control Mapping. Latency targets are U0/G1/G2/S1/S2/S3 tiers in milliseconds at 60 Hz. Expected consumers: design/gdd/performance-budget-capture.md, design/gdd/test-qa-automation.md."
+    added: 2026-11-27
+    revised: ""
+
+constants:
+  - name: QUANTIZATION_SCALE
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    value: 32767
+    unit: fixed-point counts
+    notes: "Protocol invariant for quantized action values. Expected consumer: design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""
+
+  - name: DIGEST_ALGORITHM
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    value: "FNV-1a 64"
+    unit: algorithm
+    notes: "Protocol invariant for action_snapshot_digest. Changing it requires replay schema migration. Expected consumer: design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""
+
+  - name: PULSE_WINDOW
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    value: 1
+    unit: tick
+    notes: "Authoritative pulse bits appear in exactly one fixed tick. Expected consumer: design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""
+
+  - name: HOLD_COUNTER_CAP
+    status: active
+    source: design/gdd/input-control-mapping.md
+    referenced_by:
+      - design/gdd/input-control-mapping.md
+    value: 65535
+    unit: ticks
+    notes: "Protocol invariant for held-action counters. Expected consumer: design/gdd/replay-checkpoint-recovery.md."
+    added: 2026-11-27
+    revised: ""

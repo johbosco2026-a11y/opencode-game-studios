@@ -1,0 +1,329 @@
+# Architecture Decision Registry
+#
+# PURPOSE: Single source of truth for key architectural stances that all ADRs
+# must agree on. Skills check this before writing new ADRs to detect conflicts
+# at authoring time — before stories are created against contradictory decisions.
+#
+# RULES:
+#   - Register a stance when it constrains how OTHER systems must be built.
+#     An internal implementation detail that affects only one ADR does not need
+#     to be registered.
+#   - Never delete entries — set status: superseded_by: ADR-NNNN instead.
+#   - When a stance changes: update the entry, set revised: to today's date,
+#     add a comment with the old value, and run /architecture-review to check
+#     what ADRs are now invalidated.
+#   - adr: is the authoritative source. All other ADRs that depend on this
+#     stance list themselves in referenced_by.
+#
+# WRITTEN BY: /architecture-decision (Phase 5 — after ADR is approved)
+# READ BY:    /architecture-decision (Step 2 — before authoring begins)
+#             /architecture-review (Phase 4 — cross-ADR conflict baseline)
+#             /create-stories (to embed architectural constraints in stories)
+#             /dev-story (to check implementation against accepted stances)
+#
+# SEARCH PATTERNS (for skills using Grep):
+#   All state owners:       Grep pattern="^  - state:" path="docs/registry/architecture.yaml"
+#   Who owns player_health: Grep pattern="state: player_health"
+#   All signal contracts:   Grep pattern="pattern: signal"
+#   Budget for combat:      Grep pattern="system: combat"
+#   All forbidden patterns: Grep pattern="^  - pattern:" (forbidden_patterns section)
+#   Superseded entries:     Grep pattern="status: superseded"
+
+version: 1
+last_updated: "2026-09-30"
+
+# ─── STATE OWNERSHIP ─────────────────────────────────────────────────────────
+# Who is the authoritative owner of each piece of shared game state.
+# Conflicts: two ADRs claiming to own the same state = data race / authority bug.
+#
+# Register state when it is READ or WRITTEN by more than one system.
+# Internal-only state (never accessed by another system) does not need to be registered.
+#
+# Required fields: state, owner_system, adr, interface, referenced_by[], added
+# interface: how other systems access this state (read-only property, method call,
+#   signal, shared resource, etc.) — this is the contract other ADRs depend on.
+
+state_ownership:
+  - state: entity_health
+    status: active
+    owner_system: combat (HurtBox)
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    interface: "HurtBox.health (read-only from outside), HurtBox.max_health (exported). Written only via take_damage(int) / heal(int) / revive(). Observed through the hurt(amount: int) and died signals."
+    write_access: combat-only   # only HurtBox writes; player, HUD and enemies read
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+    # NOTE: registered here because HurtBox is the one health model in the
+    # project, but this ADR is a *layout* decision, not a combat-system one.
+    # A future combat ADR should own this entry and make this one reference it.
+
+  - state: weapon_magazine
+    status: active
+    owner_system: weapons (Weapon)
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    interface: "Weapon.magazine / Weapon.reserve (int, readable), Weapon.start_reload() / Weapon.try_fire() -> bool. Changes observed through reload_started(float) and reload_finished."
+    write_access: weapons-only
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+    # Same caveat as entity_health: owner is a layout decision.
+
+  - state: wave_number
+    status: active
+    owner_system: spawning (EnemySpawner)
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    interface: "EnemySpawner.wave_started(wave: int) and EnemySpawner.wave_cleared(wave: int) signals. The HUD reads the last reported number and never writes it."
+    write_access: spawning-only
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+    # Same caveat as entity_health: owner is a layout decision.
+
+# Example:
+#
+# state_ownership:
+#   - state: player_health
+#     status: active           # active | superseded_by: ADR-NNNN
+#     owner_system: health-system
+#     adr: docs/architecture/adr-0001-health-system.md
+#     interface: "HealthComponent.current_health (read-only float, range 0–max_health)"
+#     write_access: health-system-only   # only owner can write; others read
+#     referenced_by:
+#       - docs/architecture/adr-0001-health-system.md
+#       - docs/architecture/adr-0003-combat-system.md   # reads to apply damage
+#       - docs/architecture/adr-0007-ui-system.md       # reads to display HUD
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── INTERFACE CONTRACTS ──────────────────────────────────────────────────────
+# How systems are required to communicate with each other.
+# Conflicts: one ADR expects signal, another expects direct call = integration bug.
+#
+# Register a contract when the communication pattern between two systems is
+# explicitly decided in an ADR and other systems must follow the same pattern.
+#
+# pattern options: signal | direct_call | event_bus | shared_resource | rpc | none
+
+interfaces:
+  - contract: damage_delivery
+    status: active
+    pattern: direct_call   # HitBox.apply_to(HurtBox) -> HurtBox.take_damage(int)
+    producer: combat (HitBox)
+    consumers:
+      - combat (HurtBox)   # receives take_damage, emits hurt(amount) and died
+      - feedback (DamageIndicator)  # reads the amount via HurtBox, floats a label
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    signal_signature: "HurtBox.hurt(amount: int) and HurtBox.died"
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+    # The two-box contract is what lets a projectile damage anything with a
+    # HurtBox, rather than each enemy polling for a Bullet. Damage direction is
+    # always HitBox -> HurtBox; nothing writes another system's health.
+
+  - contract: entity_death
+    status: active
+    pattern: signal
+    producer: combat (HurtBox)   # emits died when health reaches 0
+    consumers:
+      - enemy (enemy.gd)   # starts the ragdoll, no contact normal available
+      - player (player.gd) # enters the downed state and respawns
+      - ui (HealthBar)     # empties the bar
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    signal_signature: "HurtBox.died"
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+    # Death is a signal, not a direct call, because a HurtBox must not know what
+    # its owner does on death. Note the constraint this creates: a died handler
+    # runs between physics steps, so it has no PhysicsDirectBodyState3D and must
+    # defer any body manipulation to the next _integrate_forces.
+
+  - contract: wave_pacing
+    status: active
+    pattern: signal
+    producer: spawning (EnemySpawner)
+    consumers:
+      - ui (CombatHUD)   # displays the wave number
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    signal_signature: "EnemySpawner.wave_started(wave: int), EnemySpawner.wave_cleared(wave: int)"
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+    revised: ""
+
+# Example:
+#
+# interfaces:
+#   - contract: damage_delivery
+#     status: active
+#     pattern: signal          # how the producer notifies consumers
+#     producer: combat-system
+#     consumers:
+#       - health-system        # receives damage_dealt signal, applies to health
+#       - ui-system            # receives damage_dealt signal, shows damage number
+#       - audio-system         # receives damage_dealt signal, plays SFX
+#     adr: docs/architecture/adr-0003-combat-system.md
+#     signal_signature: "damage_dealt(amount: float, target: Node, is_crit: bool)"
+#     referenced_by:
+#       - docs/architecture/adr-0003-combat-system.md
+#       - docs/architecture/adr-0001-health-system.md
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── PERFORMANCE BUDGETS ──────────────────────────────────────────────────────
+# Frame time allocations per system, against a defined total frame budget.
+# Conflicts: allocations that sum to more than the total budget = unshippable.
+#
+# Register a budget when an ADR explicitly claims a frame time allocation.
+# The registry lets /architecture-review verify the total doesn't exceed the target.
+
+performance_budgets: []
+
+# Example:
+#
+# performance_budgets:
+#   - target_fps: 60
+#     total_frame_budget_ms: 16.6
+#     platform: PC             # PC | Console | Mobile | All
+#     adr: docs/architecture/adr-0000-performance-targets.md
+#     added: 2026-03-26
+#     revised: ""
+#
+#   - system: combat
+#     status: active
+#     budget_ms: 2.0
+#     adr: docs/architecture/adr-0003-combat-system.md
+#     notes: "Includes physics queries, hitbox evaluation, and damage calculation"
+#     referenced_by:
+#       - docs/architecture/adr-0003-combat-system.md
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── API DECISIONS ───────────────────────────────────────────────────────────
+# Which engine APIs are chosen for which purpose across the project.
+# Conflicts: two ADRs using different APIs for the same purpose = inconsistent
+# implementation that breaks when one system expects the other's API.
+#
+# Register an API decision when the choice is non-obvious and other ADRs might
+# make a different choice for the same purpose without knowing this was decided.
+
+api_decisions:
+  - purpose: entity_health_and_damage
+    status: active
+    api: HitBox.apply_to(HurtBox) -> HurtBox.take_damage(int)
+    not: Direct health writes from the damage source; per-entity contact polling in _integrate_forces
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    reason: "One damage contract serves melee bodies, held weapons and projectiles. The demo instead had each enemy poll its own contacts for a Bullet instance, which meant only enemies could ever be hit and a projectile could not damage an arbitrary target."
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - purpose: weapon_tuning
+    status: active
+    api: GunConfig resource (.tres) read by Weapon
+    not: Hardcoded constants in weapon.gd or player.gd
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    reason: "src/CLAUDE.md requires gameplay values to be data-driven. A new gun is a new .tres, not new code. This is what let the demo's inline shooting constants in player.gd be deleted outright."
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - purpose: projectile_config_handoff
+    status: active
+    api: "Weapon assigns Projectile.weapon_config, then calls Projectile.apply_weapon_config()"
+    not: Reading GunConfig from inside the projectile scene; one .tscn per weapon
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    reason: "A projectile is instantiated before the firing config is known, and _ready has already run by the time Weapon can assign it. A re-callable apply_weapon_config() is what closes that gap; without it a bullet is built unarmed and deals no damage."
+    referenced_by:
+      - docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+# Example:
+#
+# api_decisions:
+#   - purpose: physics_raycast
+#     status: active
+#     api: PhysicsServer3D.space_get_direct_state()
+#     not: RayCast3D node     # explicitly banned for this purpose
+#     adr: docs/architecture/adr-0002-physics-architecture.md
+#     reason: "Direct server calls avoid per-frame node overhead; 3× faster in profiling"
+#     referenced_by:
+#       - docs/architecture/adr-0002-physics-architecture.md
+#       - docs/architecture/adr-0003-combat-system.md
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── FORBIDDEN PATTERNS ──────────────────────────────────────────────────────
+# Architecture anti-patterns explicitly banned by accepted ADRs.
+# When writing a new ADR, check this list — if the proposed approach matches
+# a forbidden pattern, it must be reworked before the ADR can be Accepted.
+#
+# Register a pattern when an ADR explicitly bans it AND other ADRs might
+# unknowingly use it (i.e., it's a tempting but wrong approach for this project).
+
+forbidden_patterns:
+  - pattern: byte_level_path_substitution_in_binary_resources
+    status: active
+    description: "Never rewrite a res:// path inside a binary .res file by string substitution. These resources must be re-saved as .tres through the editor or a scripted re-import, never patched."
+    why: "Godot's binary resource format is length-prefixed. A substitution that changes a string's length shifts every later byte offset and corrupts the file. res://stage/ -> res://src/stage/ is longer, so a find-and-replace produces 25 unreadable meshes rather than relocated ones."
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - pattern: content_prefixed_with_code_root
+    status: active
+    description: "Do not prefix adopted content paths with src/. Content stays at the repository root and is addressed as res://player/..., not res://src/player/.... src/ holds newly written code only."
+    why: "src/ is the CCGS code root, not a prefix content paths acquire. Prefixing content would also require rewriting the 43 res:// references embedded in the binary stage meshes, which is forbidden by the entry above."
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - pattern: cross_system_health_write
+    status: active
+    description: "A system must never write another entity's health directly. All damage goes through HitBox.apply_to(HurtBox) -> HurtBox.take_damage(int), and health changes are only observed via the hurt and died signals."
+    why: "HurtBox is the sole writer of entity health, so it owns clamping, i-frames and the once-only death guarantee. A direct write from a weapon or an enemy's death handler would bypass all three and could re-fire died."
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - pattern: physics_state_write_outside_integrate_forces
+    status: active
+    description: "A RigidBody3D may only be manipulated through the PhysicsDirectBodyState3D available in _integrate_forces. A signal handler must not set angular or linear velocity directly, and must not change monitoring or monitorable on an Area3D."
+    why: "A HurtBox.died handler runs between physics steps, where no direct state exists. enemy.gd therefore splits death into _queue_death (records the spin) and _apply_death (writes it from _integrate_forces). Setting monitoring inside a died signal also errors at runtime: 'Function blocked during in/out signal', which it did until changed to set_deferred."
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+  - pattern: shared_collision_layer_for_own_hitbox_and_hurtbox
+    status: active
+    description: "A body's own damage volume and its own HurtBox must never be on the same collision layer. Player damageables are layer 2, enemy damageables layer 3; the enemy's HitBox masks layer 2 only."
+    why: "An enemy's HitBox and its own HurtBox occupy the same space. On a shared layer the enemy detects itself the frame it spawns and damages itself to death. Projectiles mask both layers and exclude the shooter at runtime instead, which keeps one bullet scene for both sides."
+    adr: docs/architecture/adr-0001-game-content-layout.md
+    added: 2026-09-30
+
+# Example:
+#
+# forbidden_patterns:
+#   - pattern: autoload_singleton_coupling
+#     status: active
+#     description: "Systems must not directly reference Autoload singletons by name.
+#       Use dependency injection or signals instead."
+#     why: "Tight coupling to Autoloads makes systems untestable in isolation and
+#       creates hidden dependencies that break when Autoload load order changes."
+#     adr: docs/architecture/adr-0001-health-system.md
+#     added: 2026-03-26
+#
+#   - pattern: direct_cross_system_state_write
+#     status: active
+#     description: "A system must never write to state owned by another system.
+#       Use signals or method calls on the owner instead."
+#     why: "Direct state writes create race conditions and break the state
+#       ownership model. The owning system must be the sole writer."
+#     adr: docs/architecture/adr-0000-architecture-principles.md
+#     added: 2026-03-26

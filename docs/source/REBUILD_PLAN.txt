@@ -1,0 +1,512 @@
+================================================================================
+MAFIA LIFE SIMULATOR - REBUILD PLAN
+Resources Needed for a Rebuild + What Kind of Game We Can Rebuild
+================================================================================
+Target      : C:\Users\Admin\Documents\kangawa\gta 4\Mafia Life Simulator
+Analysis    : C:\Users\Admin\Documents\kangawa\pipeline\Mafia_Life_Simulator_Analysis
+Source docs : REPORT.txt, 06_Gameplay_RE\REPORT_Gameplay_RE.md,
+              03_IL2CPP_Metadata\*, 02_Reports\*
+Authored    : 2026-10-08
+Recommendation : Co-op session-based mafia business/life sim (modern stack)
+================================================================================
+
+
+================================================================================
+0. HOW TO READ THIS DOCUMENT
+================================================================================
+This is a rebuild specification, not a patch. It lists every resource a team
+needs to re-create Mafia Life Simulator, and defines what kind of game can
+realistically be rebuilt on a modern stack. The original was reverse-engineered
+statically (no binaries modified). All prices, constants and field layouts cited
+here come from REPORT_Gameplay_RE.md and the IL2CPP metadata.
+
+Workspace note: executive_summary_extracted.txt in this folder is MISFILED - it
+is an unrelated "video tutorial agent" AI research paper, not about the game.
+
+
+================================================================================
+1. GAME SUMMARY (WHAT THE ORIGINAL IS)
+================================================================================
+Title        : Mafia Life Simulator
+Genre        : Session-based multiplayer mafia / gang business & life simulator
+Origin       : Turkish developer (Silah_Alcisi_Manager, Weed_NPC_Calisan,
+               Torbaci_Script; build path ...\UnityCalisma\Mafia_Life_Simulator)
+Engine       : Unity 2022.3 LTS, IL2CPP, x86-64 (PE32+), Windows GUI
+Build        : GameAssembly.dll 33.84 MB, il2cpp code section 22.6 MB, metadata v31
+Scale        : 120,583 methods, 9,029 types / 75 assemblies; 1,290 game-owned
+               Assembly-CSharp / Assembly-CSharp-firstpass types
+Netcode      : Photon PUN2 (MonoBehaviourPun / MonoBehaviourPunCallbacks),
+               master-client authoritative; room browser / create / join / invite
+Platform     : Windows PC via Steam (Steamworks.NET), Steam Cloud, achievements,
+               leaderboards, invite overlay
+
+Gameplay pillars:
+  1. Weed (cannabis) economy - plant, grow, harvest, box, negotiate street sale.
+  2. Weapon economy      - craft weapon chests by quality, negotiate with dealer.
+  3. Casino              - blackjack with AI customers/dealer, slots, upgrades.
+  4. Gang management     - gang member AI, bodyguards, gang power, gang offers.
+  5. Turf / business     - business raid + business takeover systems.
+  6. Cars                - drive, buy from showroom.
+  7. Combat              - pistol/rifle, enemy AI behavior trees, health/death.
+  8. Physical carry      - hands-based carrying of boxes, chests, supplies.
+  9. Progression         - guided step quests, save.json progression, Steam meta.
+
+Server model:
+  Authority = master client (or offline self). Money state is master-owned and
+  pushed to clients via RPC; spending is checked server-side, earning is NOT
+  (see section 7, security).
+
+
+================================================================================
+2. GAMEPLAY SYSTEM INVENTORY (WHAT MUST BE REBUILT)
+================================================================================
+--- 2.1 WEED ECONOMY --------------------------------------------------------
+Weed_Manager                 per-plot growth; Light/Gubre/Water/Soil 0-100;
+                             duration = max(1,(1-0.5*sat)*base); base 120s;
+                             harvest costs 20/20/20; box cap 40
+Weed_Box_Manager             boxes, current box resolution, spawn courier
+Weed_Box_Karton_Script       Count_Weed_In_Box (cap 40)
+Weed_NPC_Calisan             weed worker NPC (planter / care / harvest roles)
+WeedSupplyCourier            courier NPC that moves supplies
+WeedCashCollectorWorker      collector NPC that gathers weed cash
+Civil_Weed_NPC               street customer NPC + sale feedback
+Civil_AI_Manager             street negotiation + price generation
+Upgrade_Boost_Weed           upgrade/hire/price/sale-status manager + money pool
+Gubre/Sand/WateringCan/Seed  supply items (IBagajItem carry behaviours)
+UVLight_Weed                 grow-light control
+
+  Weed prices (from scene data):
+    base weed price 800 | growth upgrade 5000/10000/18000
+    area upgrade 10000/20000 | 300s boost 4500
+    harvest worker 12000 | planter 15000 | care 18000
+    supply courier 16000 | cash collector 16000
+    growth times/lvl 200/180/160/140 | growth boost speed x1.2
+    sale status thresholds: ratio <=1.1 -> 0, <=1.3 -> 1, >1.3 -> 2
+    civilian accept chance: easy 0.7 / normal 0.5 / impossible 0
+
+--- 2.2 WEAPON ECONOMY ------------------------------------------------------
+Silah_Uretim_Manager         weapon production table, worker purchase
+AI_Weapon_Table              weapon crafting worker station
+Upgrade_Boost_Weapon         weapon upgrade boost manager
+Weapon_Quality_Manager       quality roll logic
+Weapon_Chest                 crate (CrateType, quality_Chest, Count), sale RPC
+Weapon_Stocks_Script         stock counts + animate
+Silah_Alcisi_Manager         weapon dealer (3 instances), negotiation
+Weapon_Buyer_Select_Manager  buyer slot selection
+
+  Weapon prices (scene data):
+    basePistolPrice 3800 | baseRiflePrice 6000
+    priceMultiplier per dealer 1.0 / 1.2 / 1.1 | maxPatience 100
+    autoRecoverPerSecond 0.3
+    Crate price = count * base * (quality/100) * multiplier
+    acceptPrice = round(price*1.2), maxPrice = round(price*1.3)
+    negotiation: <=accept -> accept; <=max -> counter -30 patience;
+                 >max -> decline -90 patience
+    quality buckets: 0 / 1-30 / 31-70 / 71-90 / 91-100 / >100
+
+--- 2.3 CASINO --------------------------------------------------------------
+BlackjackTableManager        table state machine, round resolution
+BlackjackCustomerAI          AI customers (71 methods), movement sync
+BlackjackAIDealerController  dealer loop
+BlackjackSeat/Hand/CardVisual/Black_Jack_Camera   cards, seats, camera
+Casino_Manager               casino-wide state, customer types
+Casino_Player_Manager        handshake, customer accept
+Casino_AI_Character          ambient casino AI
+Slot_Machine                 slot minigame
+Camera_Pit_system            pit-boss camera, kurpiyer buy/hold
+Upgrade_Boost_Casino_PC      casino upgrade/boost, money transfer
+CasinoAreaUIVisibility       area UI toggling
+
+--- 2.4 GANG / TURF ---------------------------------------------------------
+GangMembers_AI               gang AI combat/commands (107 methods)
+Gang_Members_Manager         hire/manage gang members, gang offers
+GangSpawnManager             gang spawn persistence
+BodyguardsManager            bodyguard hire/manage
+BusinessRaidController/Manager  business raid events
+BusinessTakeoverManager      turf takeover, guard states
+SteamGangPowerManager        gang power scoring + Steam event
+
+--- 2.5 COMBAT --------------------------------------------------------------
+AI_Controller                enemy AI (101 methods), burst fire, reload
+EnemyAI.StateController      behavior-tree enemy state machine
+Enemy_Health_System          networked health
+BaseWeapon / Pistol / Rifle  weapon firing
+Bullet_Script / HitManager   ballistics/hit resolution
+PlayerDamageFeedback         player health + death money penalty
+HealthManager / PlayerHealthManagerAdapter
+
+--- 2.6 CARS ----------------------------------------------------------------
+CarControllerDeneme          full vehicle physics, 4 drive types
+CarControllerManager         enter/exit, visual apply
+Car_Showroom_Manager         car purchase
+Car_Showroom_CarScript / CarProfile / CarAudioController / CarDashboardUI
+
+--- 2.7 MOVEMENT / PHYSICAL CARRY -------------------------------------------
+New_Movement                 networked movement + carrying (123 methods)
+NetworkCarryItem             generic carry object system (125 methods)
+NetworkCarryItemRpcBridge    RPC bridge for carry
+ThirdPersonController        movement base
+Player_Movement / PlayerNetworkTransformSync / HeadTrackerSenkronizasyon
+
+--- 2.8 PROGRESSION / SAVE --------------------------------------------------
+GameSaveManager              save.json, autosave 300s, new-game 30000 money
+GlobalProgressionSave        PlayerPrefs keys (weed/weapon levels, prices, ...)
+RoomGuidedProgressionManager guided quest steps + event callbacks
+SaveableEntity / SavePrefabRegistry / SaveReferenceResolver
+SteamCloudSaveSync           Steam Cloud upload/download
+GameSaveData / ProgressionSaveData / PlayerSpawnSaveData / WorldObjectSaveData
+
+  save.json shape:
+    GameSaveData { saveVersion, savedAtUtc, progression, playerSpawns,
+                   worldObjects }
+    ProgressionSaveData { money, hasMigratedFromPlayerPrefs, ints, floats,
+                          bools, strings }
+
+--- 2.9 MULTIPLAYER / ONLINE ------------------------------------------------
+Photon PUN2 (Start_Connect_Pun, Test_Connect, Photon_NickName)
+Canvas_Online                online HUD + hidden cheat panel
+RoomBrowserController / RoomCreationController / RoomJoinController
+RoomSessionController / MainMenuConnectionController / LoadingSceneController
+MasterDrivenNpcTransformSync / PlayerNicknameBillboard
+SelectivePunPrefabPool / NetworkObjectPoolManager / PooledNetworkObjectMarker
+SteamAchievementManager / SteamAchievementBridge / SteamManager
+SteamLeaderboardPanel / SteamLocalProfileUI / SteamInviteOverlayButton
+SteamPhotonInviteBridge / SteamNicknameBridge
+
+--- 2.10 UI / LOCALISATION --------------------------------------------------
+Michsky.UI.Dark suite (menus, panels, sliders, splash, virtual cursor)
+NewMovementPromptManager     interaction prompts (58 methods)
+WorldInfo managers           WeedPot, WeedBox, WeaponChest, Gubre, Sand,
+                             WateringCan, WeedSeed, DeadBody, SupplyChest,
+                             GangMember + BoxInteractionPromptManager
+WeedCarryPromptManager, GangMemberOfferPanelManager, Catalog_Change_UI
+LocalizationManager / Text_Localization / LocalizationFile / LocalizationItem
+ComputerScript / MarketScript / Type_Script / Urun_Info_Script
+
+--- 2.11 THIRD-PARTY PLUGINS COMPILED INTO THE BUILD ------------------------
+RootMotion FinalIK + Demos (IK, interaction system, posers, grounder)
+FIMSpace.FOptimizing (LOD/culling), FIMSpace.Leaning, FIMSpace.FEyes
+CompassNavigatorPro (CompassPro 513 methods, mini-map, POI, fog-of-war)
+HoaxGames FootIK / EffectsPlayer / AddonAdaptToSurfaceSlope
+Michsky.UI.Dark
+Knife.Effects weapon FX + SimpleController
+AQUAS_Lite water, Unity PostProcessing Stack v1, AutoLOD MeshDecimator
+StarterAssets third person, EvolveGames hands, KevinIglesias animation props
+NavMesh/A* pathfinding (strings: "NavMeshAgent eksik", "NavMeshAgent kapali")
+Photon PUN2 + Photon Chat ; Steamworks.NET
+
+================================================================================
+3. RESOURCES NEEDED FOR A REBUILD
+================================================================================
+Everything a team must obtain or create. [HAVE] = already present in the analysis
+workspace or the game folder.
+
+--- 3.1 ENGINE / RUNTIME ----------------------------------------------------
+Unity 2022.3 LTS (exact match) OR Unity 6 LTS (recommended for a fresh build)
+Windows x64 build target, IL2CPP scripting backend, C# / .NET Standard 2.1
+PhysX + NavMesh/A* nav, uGUI + TextMeshPro
+Addressables or AssetBundles to stream the ~356 MB of content (data.unity3d was
+  356 MB; sharedassets0/2 + resources add more)
+NOTE: original project name in the leaked PDB is "Mafia_Life_Simulator"; build
+  machine user "Administrator", path ...\UnityCalisma\Mafia_Life_Simulator\
+  Library\Bee\...
+
+--- 3.2 NETCODE -------------------------------------------------------------
+Option A (match original): Photon PUN 2 + AppID
+    + matches recovered code (PunCallbacks, master client, RPC)
+    - legacy/deprecated, no authoritative server out of the box
+Option B (RECOMMENDED): Photon Fusion (host/shared) OR Unity Netcode for
+    GameObjects OR Mirror, with server/host-authoritative money & inventory
+Relay / lobby service: Photon, Unity Relay+Lobby, or Steam Datagram Relay
+Room model: browse / create / join / invite; late-join state resync
+    (original: lateJoinStateRequestDelay 0.75, RetryDelay 1.25, 3 attempts)
+State-sync primitives to implement: player money, weed plot state, weed box,
+    weapon chest state, carry item, car transform, health, NPC transforms
+
+--- 3.3 PLATFORM SDKs ------------------------------------------------------
+Steamworks.NET or Facepunch.Steamworks - REQUIRED for Steam release
+    - Steam App ID, init/shutdown, callback pump
+    - Steam Cloud save (SteamCloudSaveSync), quota + conflict handling
+    - Achievements (SteamAchievementManager/Bridge)
+    - Leaderboards (SteamLeaderboardPanel) + gang power
+    - Invite overlay / Rich Presence (SteamPhotonInviteBridge)
+    - Steam Datagram Relay (optional)
+Optional: Discord Rich Presence, Steam Input / gamepad
+ 
+--- 3.4 ART ASSETS ----------------------------------------------------------
+Characters (rigged humanoid, Mixamo-compatible or custom skeleton + LODs):
+    Player (3rd person + hands-first-person rig)
+    Civilian weed customer NPC (negotiation)
+    Weed worker NPC (planter / care / harvester roles)
+    Weed supply courier + weed cash collector NPC
+    Weapon dealer NPC x3 variants + weapon workshop worker
+    Casino AI characters, blackjack customers, croupier/dealer, pit boss
+    Gang members (combat), bodyguards, gang members carrying items
+    Enemy hostiles (combat AI)
+    Torbaci (black-market) buyer + customer
+
+Animation sets (per rig, retargetable):
+    Locomotion: idle/walk/run/sprint/turn + carry variants (box/chest/weapon)
+    Interaction: enter/exit car, plant/water/fertilize/UV, harvest, pack box
+    Work: hammer/craft (weapon table), cash collect, hand over goods
+    Deal: shuffle/deal cards, chip handling, handshake, sell
+    Combat: aim/fire/reload/hit/death, melee, grenade/projectile, ragdoll
+    Gang/bodyguard: guard idle, follow, combat, carry body/dead-body
+    NPC ambient mood/talk loop (casino floor, street)
+
+Environments (modular kits strongly recommended):
+    City street block (roads, sidewalks, buildings, shops, streetlights)
+    Weed farm / warehouse interior (pots, grow lights, vents, shelving)
+    Weapon workshop + weapon stash room
+    Casino interior (floor, blackjack tables, slots, bar, VIP, pit)
+    Car showroom (podium, display cars)
+    Black-market / torbaci shop
+    Main menu / lobby backdrop
+
+Props / interactables:
+    Weed pot, weed box/karton, seed/soil/water/fertilizer containers
+    Weapon chests (crates), weapon stocks, market crates, supply chests
+    Blackjack table + seats + cards + chips, slot machines
+    Cars (drivable + damaged variants)
+    Market kiosk / computer terminal / catalog props
+    Money/error UI prefabs, world-info panels, interaction prompts
+
+UI / 2D:
+    HUD: money display, minimap + compass, prompts, world-info panels
+    Menus: main, lobby, room browser/create/join, settings, catalog/shop
+    Negotiation UI (offer slider/input, patience bar, dialogue keys)
+    Blackjack UI (betting, cards, hand totals, results)
+    Save/load and game-over/death UI
+    Icons, sprites, fonts (TextMeshPro assets; Turkish glyph coverage), cursors
+
+VFX / shaders:
+    Muzzle flash, impacts, blood, smoke, explosions (Knife.Effects style)
+    Harvest poof, cash sparkle, plant grow stages, water/fertilizer splashes
+    Water shader (AQUAS-like), PostProcessing stack (Bloom/DOF/Color Grading)
+
+--- 3.5 AUDIO ---------------------------------------------------------------
+SFX: gunfire, reload, footsteps, door, cash register, card deal, chips, slot
+     machine, harvest, water, hammer/craft, car engine, UI clicks
+Ambience: city street, warehouse/farm hum, casino floor, workshop, showroom
+Music: menu/lobby, ambient loop(s), tension (raids/combat)
+Voice (optional): croupier calls, dealer negotiation barks; Turkish + English
+Audio middleware: Unity AudioSource/AudioMixer (original used plain AudioClips)
+
+--- 3.6 DESIGN / DATA (BALANCE TABLES FROM RE) ------------------------------
+Economy tables:
+    Weed: base 800; growth upg 5000/10000/18000; area upg 10000/20000;
+          boost 4500/300s x1.2; workers 12000/15000/18000/16000/16000;
+          growth times 200/180/160/140; box cap 40; harvest cost 20/20/20
+    Weapon: pistol 3800, rifle 6000; multipliers 1.0/1.2/1.1; patience 100,
+          recover 0.3/s; accept x1.2, max x1.3; counter/decline -30/-90
+    Start money 30000; autosave 300s; save file save.json
+    Negotiation accept chance 0.7/0.5/0
+Loot / quality tables: weapon crate quality buckets (0,1-30,31-70,71-90,
+    91-100,>100) -> flavor key arrays
+Guided progression: RoomGuidedProgressionManager step definitions + events
+Localisation: Turkish + English string tables (LocalizationFile/Item)
+
+--- 3.7 CODE / SYSTEMS ------------------------------------------------------
+Approx. 40 gameplay manager subsystems (section 2) plus:
+    Save/persistence layer (JSON + PlayerPrefs migration + Steam Cloud)
+    Economy authority layer (master-authoritative money service)
+    Carry/inventory interaction framework (IBagajItem + NetworkCarryItem)
+    Interaction prompt framework + world-info managers
+    UI framework + localisation framework
+    NPC AI: behavior trees (combat), worker state machines, blackjack AI
+    Vehicle physics + camera
+    LOD/optimization (FIMSpace equivalent or Unity LODGroup), memory cleanup
+
+--- 3.8 BACKEND / PERSISTENCE ----------------------------------------------
+Local save: <persistentDataPath>/save.json (JsonUtility or Json.NET)
+Meta save: PlayerPrefs (GlobalProgressionSave keys)
+Cloud: Steam Cloud remote storage; conflict resolution
+Server (only if moving beyond host-authority):
+    dedicated relay/room server, or P2P host with migration
+    anti-cheat / validation for economy (see section 7)
+Optional backend: leaderboard service, gang-power aggregation, telemetry
+
+--- 3.9 RE / TOOLING ASSETS (ALREADY ON HAND) -------------------------------
+[HAVE] Ghidra 12.1.4 project (01_Ghidra_Project, 222 MB, openable)
+[HAVE] Il2CppDumper 6.7.46 output: dump.cs, il2cpp.h, script.json,
+       stringliteral.json, DummyDll
+[HAVE] Parsed TSVs: symbols/functions/strings/addresses/types/methods/fields
+[HAVE] Gameplay RE report + raw disassembly (asm_*.txt) + decoded mb_*.bin
+[HAVE] Original binaries + data.unity3d + global-metadata.dat (game folder)
+[NEED] AssetRipper / AssetStudio / UnityPy  -> extract meshes, textures,
+       animations, prefabs, audio, and scene layout from data.unity3d
+[NEED] An animation retargeting tool (Mixamo / Unity Humanoid / Blender)
+[NEED] A texture/material conversion pass if reusing extracted assets
+
+--- 3.10 TEAM / EFFORT ESTIMATE (rough) -------------------------------------
+Small slice (single player, 1 loop):        2-3 people, ~2-4 months
+Co-op session sim (recommended target):     5-8 people, ~6-12 months
+    - 2-3 engineers (gameplay + netcode), 1 systems/backend
+    - 2 artists (chars/props), 1 environment artist, 1 animator
+    - 1 designer/PM (split), QA on demand
+Source-faithful full remake:                10+ people, 12-24 months
+Art is the dominant cost; netcode authority rewrite is the main technical risk.
+
+================================================================================
+4. WHAT KIND OF GAME WE CAN REBUILD
+================================================================================
+Four viable targets, ordered by ambition. The RECOMMENDED one is B.
+
+--- A. SINGLEPLAYER VERTICAL SLICE (smallest) ------------------------------
+Rebuild one loop end-to-end, no netcode:
+    weed farm (plant -> grow -> harvest -> box) + street negotiation
+    + blackjack table + one combat raid
+Stack: Unity 6, no Photon (local only), simple JSON save, placeholder art.
+Deliverable: a playable demo proving the core economy feel.
+Good for: validating scope, cheapest, fully rebuildable solo.
+Bad for: it is not the original's identity (which is multiplayer).
+
+--- B. CO-OP SESSION MAFIA BUSINESS SIM (RECOMMENDED) ----------------------
+Keep the original's identity but on a modern, authoritative stack:
+    Host/co-op sessions (2-8 players) of one persistent "map" with shared
+    business loops: weed -> weapons -> casino, plus gang, raids, cars, combat.
+    Host-authoritative (or dedicated server) money/inventory so the original's
+    unvalidated-RPC exploits do not carry over.
+    Steam cloud saves, achievements, leaderboards, invite/join.
+Recommended stack:
+    Unity 6 LTS + IL2CPP
+    Photon Fusion (host mode) or Unity NGO + Relay/Lobby (or Mirror)
+    Steamworks.NET (cloud/achievements/leaderboards/presence)
+    Addressables content pipeline
+Why this scope:
+    - Reproduces all pillars (economy, casino, gang, combat, cars, carry).
+    - Session-based PvE-coop fits the original master-client design intent.
+    - Authority model is straightforward to make fair and cheat-resistant.
+Estimated: 5-8 people, 6-12 months, art-dominated cost.
+What to change vs original:
+    - Replace deprecated PUN2 with an authoritative netcode.
+    - Validate every credit/debit server-side (fix section 7 issues).
+    - Swap paid plugins for modern equivalents or buy the same licenses.
+
+--- C. SOURCE-FAITHFUL MULTIPLAYER REMAKE (largest) ------------------------
+Match the original as closely as possible, including its 356 MB content scale,
+all 40 subsystems, the plugin stack, and Steam meta.
+    Requires licensing or re-buying every third-party plugin (FinalIK,
+    FIMSpace, CompassNavigatorPro, HoaxGames, Michsky, Photon, etc.).
+    Requires re-authoring a comparable volume of art/audio/animation.
+Estimated: 10+ people, 12-24 months. Highest fidelity, highest cost.
+
+--- D. EXTRACTION-LED REBUILD (spiritual successor) -----------------------
+Use the RE artifacts to extract original art/animations where licensing allows,
+rebuild the CODE clean-room on a modern stack, but ship NEW branding/IP.
+    Fastest route to visual parity; lowest risk if assets are properly licensed
+    or replaced. Best paired with scope B.
+
+RECOMMENDATION: build scope B, using D's extraction pipeline for art (or
+replace extracted art 1:1 where licensing forbids reuse).
+
+--- COMPARISON TABLE -------------------------------------------------------
+Scope                         Netcode        Players   People   Time     Fidelity
+A singleplayer slice          none           1         2-3      2-4 mo   Low
+B co-op session sim (REC)     Fusion/NGO     2-8       5-8      6-12 mo  Medium
+C source-faithful remake      PUN2-equivalent 2-8+     10+      12-24 mo High
+D extraction-led successor    any            2-8       4-8      6-12 mo  Med-High
+
+================================================================================
+5. RECOMMENDED BUILD ORDER (SCOPE B)
+================================================================================
+Phase 0 - Foundations
+    Project setup (Unity 6, IL2CPP, Addressables, Steamworks.NET, netcode).
+    Port RE data into design tables (section 3.6).
+    Greybox one zone with placeholder art.
+Phase 1 - Core loop
+    Player movement + carry framework (NetworkCarryItem equivalent).
+    Weed economy: plot, growth, harvest, boxes, street negotiation.
+    Master/host-authoritative money service with full validation.
+Phase 2 - Expansion
+    Weapon economy (crafting + dealer negotiation) and casino (blackjack).
+    Save/load (JSON + Steam Cloud) and guided progression.
+Phase 3 - Conflict & world
+    Gang members, bodyguards, business raids/takeover, cars, combat AI.
+Phase 4 - Meta & polish
+    Steam achievements/leaderboards, localisation (TR/EN), UI, optimization.
+Phase 5 - Hardening
+    Economy validation tests, anti-cheat pass, load/join reliability tests.
+
+
+================================================================================
+6. SECURITY FINDINGS TO FIX IN THE REBUILD (from gameplay RE)
+================================================================================
+The original has several exploitable issues; a rebuild must correct them:
+
+1. Hidden cheat code           - on-screen code "14131211" grants +5,000,000
+                                 (Canvas_Online.hiddenCheatTargetCode /
+                                 hiddenCheatRewardAmount). Remove or gate it.
+2. Arbitrary money (sales)     - RPC_Sell_WeaponChest credits exactly the float
+                                 a client sends; no price recomputation.
+                                 FIX: recompute price host-side from crate data.
+3. Arbitrary money (credits)   - RPC_RequestAddMoney forwards any positive float
+                                 to the master unvalidated (shared funnel).
+                                 FIX: never trust client amounts; validate source.
+4. Editable save               - save.json is plain JSON; onlyMasterClientCanSave
+                                 is a local flag. FIX: server-side or validated
+                                 saves, checksum/sign if needed.
+5. No rate limiting            - client-driven economy actions have no auth/nonce.
+                                 FIX: request validation, cooldowns, ownership.
+
+Paths in the original that ARE validated (model your rebuild on these):
+    MarketScript.TryBuyItemFromMaster - price resolved server-side from prefab
+    Weed upgrades - client sends action code only, host prices from constants
+    Weed growth/harvest - host-authoritative, box cap enforced server-side
+
+
+================================================================================
+7. LEGAL AND LICENSING CAVEATS
+================================================================================
+- Third-party Unity Asset Store plugins compiled into the original (FinalIK,
+  FIMSpace, CompassNavigatorPro, HoaxGames, Michsky.UI.Dark, Photon PUN2,
+  Steamworks.NET, AQUAS_Lite, Knife.Effects, AutoLOD, etc.) are LICENSED, not
+  owned by the game. They may NOT be redistributed. Either re-purchase licenses
+  or replace them with equivalent modern assets.
+- Extracted original art/audio/textures remain the original author's IP unless
+  licensed. For a shippable product, either obtain permission or re-author art.
+- Clean-room approach: use the RE report/metadata for behavior and balance
+  (facts/interfaces), but write new code and new assets for release, and use new
+  branding/IP (scope D) if you do not hold the rights.
+- This analysis was static only: no binaries were modified, patched, executed, or
+  de-obfuscated, and no DRM/anti-cheat was touched.
+
+
+================================================================================
+8. SOURCE ARTIFACTS IN THIS WORKSPACE (EVIDENCE BASE)
+================================================================================
+REPORT.txt                         static analysis of the 5 binaries
+executive_summary_extracted.txt    UNRELATED (misfiled AI paper - ignore)
+06_Gameplay_RE\REPORT_Gameplay_RE.md  money authority, save, weed/weapon economy,
+                                      cheat surface, field-offset reference
+06_Gameplay_RE\asm_*.txt           raw disassembly of key systems
+06_Gameplay_RE\mb_*.bin            decoded MonoBehaviour scene payloads
+03_IL2CPP_Metadata\dump_types.tsv  9,029 types across 75 assemblies
+03_IL2CPP_Metadata\game_csharp_types.tsv      1,290 game types (section 2)
+03_IL2CPP_Metadata\game_csharp_methods.tsv / fields.tsv
+03_IL2CPP_Metadata\il2cpp_strings.tsv          13,995 string literals
+03_IL2CPP_Metadata\game_csharp_largest_classes.txt  top classes w/ offsets
+02_Reports\*                       per-binary PE inventories + function tables
+01_Ghidra_Project\                 openable Ghidra project (all 5 binaries)
+05_Ghidra_Scripts\                 FullReport.java, ApplyIl2CppNames.java
+
+Live game (for asset extraction):
+C:\Users\Admin\Documents\kangawa\gta 4\Mafia Life Simulator\
+    Mafia Life Simulator_Data\data.unity3d              (~356 MB: scenes/prefabs)
+    Mafia Life Simulator_Data\sharedassets0/2.resource  (content)
+    Mafia Life Simulator_Data\resources.resource
+    Mafia Life Simulator_Data\il2cpp_data\Metadata\global-metadata.dat
+    Plugins\x86_64\  (Steamworks, lib_burst, steam_settings)
+
+
+================================================================================
+9. ONE-LINE SUMMARY
+================================================================================
+Mafia Life Simulator is a Turkish Unity 2022.3 IL2CPP + Photon PUN2 + Steam
+session-based mafia business/life sim (weed -> weapons -> casino economies, gang,
+raids, cars, combat). The best rebuild is a co-op session sim on Unity 6 with an
+authoritative netcode and modern plugin replacements, reusing this RE workspace
+for balance/interfaces and an extraction pipeline for art where licensing allows.
+================================================================================
+END OF DOCUMENT
+================================================================================

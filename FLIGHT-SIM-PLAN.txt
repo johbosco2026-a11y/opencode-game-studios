@@ -1,0 +1,116 @@
+FLIGHT SIMULATOR PLAN
+Project: opencode-game-studios (clean studio, no live game)
+Date: 2026-11-21
+Status: PLAN ONLY. No game code, scenes, assets or configuration were created. The only file written for this request is this txt.
+
+1. DECISIONS LOCKED
+- Engine: Godot 4.7 / GDScript, Forward+, Jolt.
+- Reason: local hardware cannot comfortably run Unreal 5 with Nanite/Lumen. Godot is already installed and the studio is configured for it.
+- Code root: src/. Tests: tests/unit/ and tests/integration/.
+ - Rigor: full, solo, collaborative automation.
+- Aircraft: semi-realistic twin-engine general aviation, using the Piper Seneca V (2006) as the handling reference. First art pass uses a generic twin-engine stand-in model, not a licensed Seneca mesh.
+- World: fictional compact region with one airport and roughly 20-40 km of surrounding terrain.
+- Platform: PC only.
+- Online/live data: none in the first slice. No VR, no yoke/pedals, no ATC, no marketplace.
+- Timeline: open-ended.
+
+2. LOCAL HARDWARE SNAPSHOT
+- CPU: Intel Core i7-6920HQ, 4 cores / 8 threads, 2.90 GHz.
+- RAM: 23.9 GB.
+- GPU: NVIDIA Quadro M2000M, 4 GB VRAM (plus Intel HD 530 integrated).
+- OS: Windows 10 Pro 64-bit, build 19045.
+- Free disk on C: 28.9 GB.
+- Installed Godot: C:\Godot\bin\godot.windows.editor.x86_64.console.exe (4.7 stable custom build).
+- Unreal was not found at the default Epic Games path. Its install and disk footprint are not viable here.
+
+3. WHY THIS ENGINE CHOICE
+- Unreal 5 would better match an MSFS-scale ambition, but its world/rendering features need far more GPU and disk than this machine has.
+- Godot can deliver a compact, performant regional slice with procedural terrain, tiled streaming and a lightweight flight model.
+- Godot API snapshots in docs/engine-reference/godot/ are 4.6-era while the installed binary is 4.7. Verify engine APIs against the installed binary when implementation starts.
+- addons/ was removed with the previous game, so gdUnit4 is not installed. /test-setup must add it before relying on automated tests.
+- project.godot is a minimal 4.7 scaffold with no main scene. /dev-story or the developer sets run/main_scene once a scene exists.
+
+4. PIPELINE PATH (skills, in order)
+0. /start
+   - First mandatory step. Determines project stage, modes.rigor = full, modes.automation = collaborative.
+   - Writes project.yaml and production/stage.txt after explicit approval.
+   - Current project.yaml identity is "New Game"; the real working title should be decided here.
+1. /setup-engine
+   - Confirm the Godot binary path and version pin; update project.yaml commands if needed.
+   - Never overwrites an existing project.godot.
+2. /test-setup
+   - Install gdUnit4 test scaffolding so tests/unit and tests/integration are usable.
+3. Concept phase
+   - /brainstorm [concept] -> design/gdd/game-concept.md
+   - /design-review [concept]
+   - /art-bible -> design/art/art-bible.md
+   - /map-systems -> design/gdd/systems-index.md
+   - /gate-check at the concept boundary
+4. Systems phase
+   - /design-system for each system: flight dynamics, world streaming/LOD, weather/time, terrain and airport authoring, input, audio, HUD/instruments, save/load, test strategy.
+   - /review-all-gdds -> design/gdd/gdd-cross-review-<date>.md
+   - /gate-check at the systems boundary
+5. Technical phase
+   - /create-architecture -> docs/architecture/architecture.md
+   - /architecture-decision for the ADRs listed in section 6.
+   - /create-control-manifest -> docs/architecture/control-manifest.md
+   - /architecture-review -> docs/architecture/architecture-review-<date>.md
+   - /gate-check at the technical boundary
+6. Pre-production phase
+   - /ux-design for main menu, flight HUD and pause menu.
+   - /vertical-slice -> prototypes/seneca-slice/REPORT.md (the gate expects REPORT.md, not README.md).
+   - /playtest-report with retained evidence under production/qa/evidence.
+   - /create-epics, then /create-stories -> production/epics/<slug>/story-NNN-<slug>.md
+   - /sprint-plan -> production/sprints/sprint-*.md
+   - /gate-check at the pre-production boundary
+7. Production loop
+   - /story-readiness -> /dev-story -> /code-review -> /smoke-check -> /story-done
+   - /qa-plan and /retrospective as needed; /bug-report and /bug-triage for defects.
+8. Polish and release
+   - /perf-profile, /balance-check, /playtest-report, /team-polish, /security-audit, /release-checklist.
+   - /launch-checklist, /team-release and final gate checks when the game is ready.
+
+5. FIRST VERTICAL SLICE
+Working name: Seneca Slice.
+In scope:
+- One generic twin-engine GA aircraft with Seneca V-inspired semi-realistic handling.
+- Flight model: lift/drag, stall, trim, flaps, retractable gear, two engines, basic asymmetric thrust and one engine-failure case.
+- One fictional airport with a runway, taxiways and pattern altitude, plus 20-40 km of surrounding low-detail terrain.
+- Taxi, takeoff, traffic-pattern circuit and landing.
+- One weather preset and time-of-day control.
+- Cockpit and chase cameras; basic instruments/HUD; pause; save/load flight state.
+- One smoke test, one automated test, one instrumented performance capture and one documented playtest.
+Out of scope:
+- Global terrain, real-world geodata, photogrammetry.
+- Live weather, live traffic, ATC, multiplayer.
+- VR, yoke/pedals, force feedback.
+- Study-level systems depth, airline aircraft, marketplace or third-party add-ons.
+
+6. EARLY ARCHITECTURE DECISIONS (ADRs)
+Foundation layer:
+- Coordinate system: local tangent plane / ENEU, origin rebasing, units and precision strategy.
+- World streaming and LOD: tile size, HLOD rules, budget for 4 GB VRAM, texture and mesh limits.
+- Flight model fidelity: analytic aerodynamic model, determinism and testability; semi-realistic target, not study-level.
+Core and feature layer:
+- Weather and time: deterministic simulation service, wind/visibility, time progression and save compatibility.
+- Terrain data and provenance: fictional/procedural data, attribution rules and asset pipeline.
+- Input: keyboard/gamepad baseline with mapping contexts; yoke/pedals deferred.
+- Audio: engine/propeller loops, wind, cockpit vs external mix, accessibility captions.
+- UI/HUD: instrument readability and accessibility.
+- Save/load: flight state, world state, configuration and version migration.
+- Testing strategy: gdUnit4 units, smoke boot, performance capture, playtest evidence and regression gates.
+
+7. RISKS AND GOTCHAS
+- 4 GB VRAM and 29 GB free disk are the hard ceilings; keep tiles, texture resolution and asset counts small.
+- Godot reference docs lag the installed 4.7 binary; verify APIs against the binary, not training data.
+- project.godot has no main scene; running the project currently fails with "no main scene defined" until a scene is created.
+- archive/scavenger-protocol/ is a separate archived game. It stays untouched and is not evidence for this project.
+- Full rigor carries heavy documentation, gate and evidence overhead. /settings can lower it later, but gates are advisory and stage writes still need approval.
+- STUDIO-PIPELINE.txt at the project root describes the framework and collaboration rules.
+- Every file write, including generated docs, code, tests and session-state updates, requires explicit "May I write this to [path]?" approval.
+- No commits, pushes, resets or clean operations without direct user instruction.
+
+8. STATUS AND NEXT ACTION
+- No build was performed for this request.
+- Only this plan file was created.
+- When implementation is authorized, the first action is /start. Do not create design docs, ADRs, stories, scenes or code before that step and its write approvals.
